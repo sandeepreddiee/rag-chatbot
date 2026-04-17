@@ -1,0 +1,20 @@
+company name: TechFlow
+Founded: 2020
+Location: Alaska, US
+CEO: Edward James
+
+Products:
+TechFlow sells software products for small businesses.
+Our main product is called FlowDesk — a project management tool.
+FlowDesk costs 29 dollars per month per user.
+
+Refund Policy:
+Customers can request a full refund within 14 days of purchase.
+After 14 days no refunds are given.
+To request a refund email billing@techflow.com
+
+Support:
+Support is available Monday to Friday 9am to 6pm CST time.
+Support email is help@techflow.com
+Support phone is +1 3143990989
+
