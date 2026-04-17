@@ -1,72 +1,79 @@
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.messages import HumanMessage
+from sentence_transformers import SentenceTransformer
+import numpy as np
 
-# Load Secret API Keys from .env file
+# ── SETUP ──────────────────────────────────────────────────
 load_dotenv()
 
-# Create the AI model
-llm = ChatGroq(model="groq/compound-mini")
+llm = ChatGroq(model="openai/gpt-oss-120b")
 
-# -- Step 1: Open the knowledge file and read everything inside it
-with open("knowledge.txt", "r") as file:
-    document = file.read()
+# Load the local embedding model (runs on your computer, free)
+print("Loading embedding model...")
+embedder = SentenceTransformer("all-MiniLM-L6-v2")
+print("Ready!\n")
 
-print("Document loaded successfully.")
-print(document)
+# ── STEP 1: LOAD ───────────────────────────────────────────
+def load_document(filename):
+    with open(filename, "r") as file:
+        return file.read()
 
-# -- Step 2: SPLIT -- Chop the document into smalkl chunks 
-def split_into_chunks(text, chunk_size=200):
+# ── STEP 2: SPLIT ──────────────────────────────────────────
+def split_into_chunks(text, chunk_size=100):
     words = text.split()
     chunks = []
     current_chunk = []
-    current_size = 0
 
     for word in words:
         current_chunk.append(word)
-        current_size += 1
-        if current_size >= chunk_size:
+        if len(current_chunk) >= chunk_size:
             chunks.append(" ".join(current_chunk))
             current_chunk = []
-            current_size = 0
 
     if current_chunk:
         chunks.append(" ".join(current_chunk))
 
     return chunks
 
-chunks = split_into_chunks(document)
+# ── STEP 3: SEARCH by meaning ──────────────────────────────
+def find_relevant_chunk(question, chunks, chunk_embeddings):
+    question_embedding = embedder.encode(question)
+    scores = np.dot(chunk_embeddings, question_embedding)
+    best_index = int(np.argmax(scores))
+    return chunks[best_index]
 
-# -- Step 3 - Search- Find the most relevant chunk to the question
-def find_relevant_chunk(question, chunks):
-    question_words = set(question.lower().split())
-    best_chunk = ""
-    best_score = 0
-
-    for chunk in chunks:
-        chunk_words = set(chunk.lower().split())
-        score = len(question_words & chunk_words)
-        if score > best_score:
-            best_score = score
-            best_chunk = chunk
-
-    return best_chunk
-
-# -- Step 4 - Answer - Create the prompt that includes the question and the relevant chunk
-
+# ── STEP 4: ANSWER ─────────────────────────────────────────
 prompt = ChatPromptTemplate.from_messages([
-    ("system", """ You are a helpful assistant
-     Answer the question using ONLY the content below.
-     If the answer is not in the content, say I don't have that information.'
-     
-     Context:
-     {context}"""),
-     ("human","{question}"),
+    ("system", """You are a helpful assistant.
+Answer the question using ONLY the context provided.
+If the answer is not in the context, say 'I don't have that information.'
+
+Context:
+{context}"""),
+    ("human", "{question}"),
 ])
 
-chain = prompt | llm 
+chain = prompt | llm
 
-# Chat loop
+# ── PREPARE DOCUMENT ───────────────────────────────────────
+document = load_document("knowledge.txt")
+chunks = split_into_chunks(document)
+
+# Convert all chunks to numbers ONCE at the start
+# (we do this once so we don't repeat it on every question)
+print("Reading document...")
+chunk_embeddings = embedder.encode(chunks)
+print(f"Document split into {len(chunks)} chunks. All ready!\n")
+
+# ── IMPROVEMENT 2: MEMORY ──────────────────────────────────
+history = []
+
+# ── CHAT LOOP ──────────────────────────────────────────────
+print("Document chatbot ready! Ask anything about the document.")
+print("Type 'quit' to stop.\n")
+
 while True:
     question = input("You: ")
 
@@ -74,12 +81,19 @@ while True:
         print("Goodbye!")
         break
 
-    relevant_chunk = find_relevant_chunk(question, chunks)
+    # Save question to memory
+    history.append(HumanMessage(content=question))
 
+    # Find the most relevant chunk by meaning
+    relevant_chunk = find_relevant_chunk(question, chunks, chunk_embeddings)
+
+    # Send to AI with context
     response = chain.invoke({
         "context": relevant_chunk,
         "question": question
     })
 
     print(f"AI: {response.content}\n")
-        
+
+    # Save AI reply to memory
+    history.append(response)
